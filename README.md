@@ -55,7 +55,7 @@ flowchart LR
 | Layer | Implementation Details |
 | --- | --- |
 | **Edge Sensing & Control** | Five wireless room nodes (`ROOM_1`–`ROOM_5`), each pairing an ESP32 DevKit with a 13.56 MHz MFRC522 (RC522) RFID reader over SPI (`SDA/SS` → `GPIO 5`, `SCK` → `GPIO 18`, `MOSI` → `GPIO 23`, `MISO` → `GPIO 19`, `RST` → `GPIO 22`, powered strictly at **3.3V**). |
-| **Power & Energy Management** | Untethered single-cell 3.7V 2200 mAh 18650 Li-ion battery operation using 6-pad USB-C TP4056 charging and protection modules (integrated DW01A over-discharge/overcurrent cutoff). Firmware mitigates Wi-Fi peak current brownouts through ESP32 Modem Sleep, 80 MHz CPU scaling, and tuned Wi-Fi transmit power (11 dBm). |
+| **Power & Deployment** | Supports USB-C / 5V DevKit power or untethered single-cell 3.7V Li-ion battery operation via external TP4056 charging/protection modules. Firmware operates in `WIFI_STA` mode with automatic Wi-Fi and MQTT reconnection. |
 | **Wireless Telemetry** | Lightweight MQTT messaging over 2.4 GHz Wi-Fi to a locally hosted Mosquitto broker (TCP port `1883`). Nodes publish scanned RFID tag UIDs to `medtrack/scan` (with debounce logic) and transmit 30-second health pings to `medtrack/heartbeat`. |
 | **Middleware & Web Application** | A Python MQTT-to-HTTP bridge (`mqtt_server.py`) subscribes to broker topics and forwards events via HTTP to a Node.js / Express backend and live web dashboard. The UI updates room-level asset cards in under two seconds, monitors online/offline node status, and prompts instant registration for unknown tags. |
 
@@ -66,7 +66,7 @@ flowchart LR
 - **Real-Time Multi-Room Visibility:** Tracks tagged equipment across five independent room zones (`ROOM_1` – ICU Ward, `ROOM_2` – Emergency (ER), `ROOM_3` – Operating Theater, `ROOM_4` – General Ward, `ROOM_5` – Biomedical Storage) simultaneously with sub-2-second dashboard latency.
 - **Automated Node Health Monitoring:** 30-second heartbeats allow operators to detect offline, disconnected, or depleted reader nodes immediately (auto-flagged offline after > 2 minutes of silence).
 - **Dynamic Tag Onboarding:** Unregistered RFID tags scanned at any node trigger an on-screen registration prompt without restarting the server or reflashing firmware, including a **Scan from ESP32** listener mode in the registration modal.
-- **Untethered Deployment:** Battery-powered nodes eliminate wall-outlet constraints during room placement while keeping hardware costs low.
+- **Flexible Powering:** Nodes can run over USB power or battery packs (e.g., 18650 + TP4056) without wall-outlet constraints during room placement while keeping hardware costs low.
 - **Audit Logs, Search & Demo Mode:** Includes global quick-locate search, asset movement timelines, filterable audit logs with CSV export, and a hardware-free **Simulate RFID Tap** mode.
 
 ---
@@ -119,6 +119,10 @@ python mqtt_server/mqtt_server.py
 2. Open `firmware/esp32_rfid_mqtt/esp32_rfid_mqtt.ino`.
 3. Copy `firmware/esp32_rfid_mqtt/config.example.h` to `firmware/esp32_rfid_mqtt/config.h`.
 4. Edit `config.h` with your 2.4 GHz Wi-Fi credentials, your laptop's LAN IPv4 address (`MQTT_BROKER_IP`), and set `ROOM_ID` (`"ROOM_1"` through `"ROOM_5"`) for each board before flashing.
+
+> **Alternative Firmware Variants in `firmware/`:**
+> - `firmware/esp32_rfid_node/` — Direct HTTP `POST` sketch (publishes directly to `/api/scan` and `/api/heartbeat` without Mosquitto or Python).
+> - `firmware/ESP32_Prototype/` — Early single-node MQTT prototype sketch.
 
 ---
 
