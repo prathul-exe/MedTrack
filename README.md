@@ -159,3 +159,9 @@ python mqtt_server/mqtt_server.py
 - **Interactive Hospital Floor Plan:** Evolve static room cards into a live SVG floor map displaying real-time asset pins, node health/battery status, and historical movement paths.
 - **Geofencing & Automated Alerts:** Define restricted zones (such as ICU boundaries or building exits) to trigger instant local buzzer alarms and WebSocket, SMS, or Telegram notifications on unauthorized asset removal.
 - **PAR-Level Monitoring & Lifecycle Tracking:** Configure minimum equipment thresholds per department to flag shortages, compute asset utilization and dwell-time analytics, add a downlink "Find Me" paging trigger to beep/blink misplaced devices, and track operational states (`Available`, `In Use`, `Needs Sterilization`, `Maintenance Due`).
+
+---
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).
