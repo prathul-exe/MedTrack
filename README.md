@@ -1,14 +1,20 @@
-# MedTrack RFID — 5-Room Medical Equipment Tracker
+# MedTrack — Wireless Multi-Room RFID Medical Asset Tracking System
 
-A real-time, 5-room hospital medical equipment tracking system powered by **5× ESP32 + RC522 (13.56 MHz) RFID reader nodes**, **Mosquitto MQTT**, a **Python MQTT Bridge**, a **Node.js + Express + Server-Sent Events (SSE)** backend, and a clinical web dashboard.
+**MedTrack** is a low-cost, wireless IoT asset-tracking system designed to monitor the real-time location and movement of critical medical equipment across multiple hospital rooms (`ROOM_1`–`ROOM_5`). In clinical environments, misplaced or unlogged equipment—such as infusion pumps, monitors, wheelchairs, and portable diagnostic units—leads to operational delays and manual inventory overhead. MedTrack replaces error-prone manual registers with distributed, battery-powered RFID reader nodes that transmit equipment check-ins wirelessly to a centralized live dashboard.
 
 ---
 
-## System Architecture
+## System Architecture & Data Flow
+
+MedTrack uses a decoupled four-tier IoT pipeline running over a local 2.4 GHz Wi-Fi network:
+
+```text
+[5× ESP32 + MFRC522 Nodes] ──(Wi-Fi / MQTT :1883)──▶ [Mosquitto Broker] ──▶ [Python MQTT-to-HTTP Bridge] ──▶ [Node.js Backend & MedTrack Web Dashboard]
+```
 
 ```mermaid
 flowchart LR
-  subgraph Hardware["5× Hospital Rooms (ESP32 + RC522)"]
+  subgraph Hardware["5× Hospital Rooms (ESP32 + MFRC522)"]
     N1["ROOM_1: ICU Ward"]
     N2["ROOM_2: Emergency (ER)"]
     N3["ROOM_3: Operating Theater"]
@@ -20,7 +26,7 @@ flowchart LR
     M["medtrack/scan & medtrack/heartbeat"]
   end
 
-  subgraph Bridge["Python MQTT Bridge (mqtt_server/)"]
+  subgraph Bridge["Python MQTT-to-HTTP Bridge (mqtt_server/)"]
     PY["mqtt_server.py (paho-mqtt v2)"]
   end
 
@@ -30,11 +36,11 @@ flowchart LR
     SSE["SSE Stream (/api/events)"]
   end
 
-  subgraph Frontend["Web Dashboard (public/)"]
+  subgraph Frontend["MedTrack Web Dashboard (public/)"]
     UI["Live Rooms • Locator • Nodes • Logs • Settings"]
   end
 
-  N1 & N2 & N3 & N4 & N5 -->|"MQTT Publish"| M
+  N1 & N2 & N3 & N4 & N5 -->|"Wi-Fi / MQTT :1883"| M
   M -->|"MQTT Subscribe"| PY
   PY -->|"HTTP POST /api/scan & /api/heartbeat"| API
   API <-->|"Safe JSON Read/Write"| DB
@@ -44,19 +50,28 @@ flowchart LR
 
 ---
 
-## Key Features
+## Core Components & Technical Implementation
 
-- **5-Room Live Tracking (`ROOM_1` – `ROOM_5`):** Monitor ICU Ward, Emergency (ER), Operating Theater, General Ward, and Biomedical Storage in real time.
-- **End-to-End MQTT → SSE Pipeline:** Physical RFID taps on ESP32 + RC522 publish to Mosquitto (`medtrack/scan`), are bridged by `mqtt_server.py` to Express, and update all connected browsers within 2 seconds without page refresh.
-- **Unregistered Tag Detection:** Unknown RFID taps trigger an amber alert in the Live Scan Feed with a **1-click "Register Tag"** workflow.
-- **Scan-from-Reader Registration Mode:** Click **Scan from ESP32** in the Register Equipment modal and tap a tag on any physical reader to auto-fill the UID.
-- **ESP32 Node Telemetry & Offline Detection:** Tracks IP address, Wi-Fi RSSI, and 30-second heartbeats (`medtrack/heartbeat`), automatically flagging nodes offline if silent for > 2 minutes.
-- **Filterable Audit Logs & CSV Export:** Filter scan events by room, event type, or search query and download a CSV report.
-- **Hardware-Free Demo Mode:** Built-in **Simulate RFID Tap** control and `POST /api/simulate-scan` endpoint for testing without physical hardware.
+| Layer | Implementation Details |
+| --- | --- |
+| **Edge Sensing & Control** | Five wireless room nodes (`ROOM_1`–`ROOM_5`), each pairing an ESP32 DevKit with a 13.56 MHz MFRC522 (RC522) RFID reader over SPI (`SDA/SS` → `GPIO 5`, `SCK` → `GPIO 18`, `MOSI` → `GPIO 23`, `MISO` → `GPIO 19`, `RST` → `GPIO 22`, powered strictly at **3.3V**). |
+| **Power & Energy Management** | Untethered single-cell 3.7V 2200 mAh 18650 Li-ion battery operation using 6-pad USB-C TP4056 charging and protection modules (integrated DW01A over-discharge/overcurrent cutoff). Firmware mitigates Wi-Fi peak current brownouts through ESP32 Modem Sleep, 80 MHz CPU scaling, and tuned Wi-Fi transmit power (11 dBm). |
+| **Wireless Telemetry** | Lightweight MQTT messaging over 2.4 GHz Wi-Fi to a locally hosted Mosquitto broker (TCP port `1883`). Nodes publish scanned RFID tag UIDs to `medtrack/scan` (with debounce logic) and transmit 30-second health pings to `medtrack/heartbeat`. |
+| **Middleware & Web Application** | A Python MQTT-to-HTTP bridge (`mqtt_server.py`) subscribes to broker topics and forwards events via HTTP to a Node.js / Express backend and live web dashboard. The UI updates room-level asset cards in under two seconds, monitors online/offline node status, and prompts instant registration for unknown tags. |
 
 ---
 
-## Bill of Materials & ESP32 Wiring
+## Key Capabilities Achieved
+
+- **Real-Time Multi-Room Visibility:** Tracks tagged equipment across five independent room zones (`ROOM_1` – ICU Ward, `ROOM_2` – Emergency (ER), `ROOM_3` – Operating Theater, `ROOM_4` – General Ward, `ROOM_5` – Biomedical Storage) simultaneously with sub-2-second dashboard latency.
+- **Automated Node Health Monitoring:** 30-second heartbeats allow operators to detect offline, disconnected, or depleted reader nodes immediately (auto-flagged offline after > 2 minutes of silence).
+- **Dynamic Tag Onboarding:** Unregistered RFID tags scanned at any node trigger an on-screen registration prompt without restarting the server or reflashing firmware, including a **Scan from ESP32** listener mode in the registration modal.
+- **Untethered Deployment:** Battery-powered nodes eliminate wall-outlet constraints during room placement while keeping hardware costs low.
+- **Audit Logs, Search & Demo Mode:** Includes global quick-locate search, asset movement timelines, filterable audit logs with CSV export, and a hardware-free **Simulate RFID Tap** mode.
+
+---
+
+## ESP32-to-MFRC522 Wiring Table (VSPI)
 
 | RC522 Pin | ESP32 GPIO | Notes |
 | --- | --- | --- |
@@ -116,3 +131,27 @@ python mqtt_server/mqtt_server.py
 | `POST /api/scan` | Python → Web Backend | `{"room_id": "ROOM_1", "tag_uid": "A3:4F:12:9B", "source": "mqtt"}` |
 | `POST /api/heartbeat` | Python → Web Backend | `{"room_id": "ROOM_1", "ip": "192.168.1.101", "rssi": -58}` |
 | `GET /api/events` (SSE) | Web Backend → Browser UI | Pushes `scan`, `unregistered_tag`, `heartbeat`, `equipment_updated`, `room_updated` |
+
+---
+
+## Future Works & System Upscaling Roadmap
+
+### 1. Hands-Free & Hybrid Identification
+- **UHF RFID Doorway Portals (860–960 MHz):** Upgrade from short-range 13.56 MHz manual taps (3–5 cm) to directional UHF doorway antennas (2–5 m read range with multi-tag anti-collision) so moving crash carts and equipment are logged automatically without staff intervention.
+- **BLE Beacon Localization:** Attach coin-cell BLE beacons to mobile assets and use the ESP32 nodes as passive RSSI scanners to maintain continuous room-level presence.
+- **Custody Accountability & Motion Triggers:** Retain NFC/RFID for two-step staff-badge + asset-tag checkouts, and integrate low-power accelerometers on high-value assets to detect movement, drops, or unauthorized tampering.
+
+### 2. Industrial-Grade Hardware & Power Redesign
+- **High-Efficiency Power Regulation:** Replace standard DevKit linear regulators and interim converters with a dedicated single-cell 3.3V buck-boost IC (e.g., TPS63020 / TPS631000) or a protected 2S 7.4V Li-ion pack with a high-efficiency buck stage to extract full battery capacity without voltage sag.
+- **Power-Path Charging & Battery Telemetry:** Integrate a power-path charging IC (enabling continuous operation while plugged in) alongside a fuel-gauge IC (e.g., MAX17048) to report live battery percentages and low-battery alerts per node on the dashboard.
+- **Custom PCB, Enclosure & PoE:** Transition from jumper-wired breadboard modules to a custom 2-layer PCB around a bare ESP32 module inside a 3D-printed wall-mount enclosure with local RGB LED and piezo buzzer feedback. Add a Power over Ethernet (PoE) variant for permanent doorway installations.
+
+### 3. Production Firmware, Security & Infrastructure
+- **Unified Containerized Backend:** Subscribe to MQTT directly inside the Node.js backend (removing the standalone Python bridge), store full movement histories in PostgreSQL / TimescaleDB, and deploy the broker, API, and database via Docker on a dedicated Raspberry Pi or cloud server.
+- **Encrypted Communications & Access Control:** Disable anonymous MQTT access and enforce MQTT over TLS (port `8883`) with per-node credentials or X.509 certificates to prevent spoofed scans.
+- **Edge Resilience & Fleet Management:** Buffer timestamped scans in ESP32 LittleFS / NVS flash during Wi-Fi outages for automatic sync upon reconnection, add a Wi-Fi captive portal for zero-code room provisioning, and enable Over-The-Air (OTA) firmware updates across all deployed nodes.
+
+### 4. Clinical Analytics & Smart Workflows
+- **Interactive Hospital Floor Plan:** Evolve static room cards into a live SVG floor map displaying real-time asset pins, node health/battery status, and historical movement paths.
+- **Geofencing & Automated Alerts:** Define restricted zones (such as ICU boundaries or building exits) to trigger instant local buzzer alarms and WebSocket, SMS, or Telegram notifications on unauthorized asset removal.
+- **PAR-Level Monitoring & Lifecycle Tracking:** Configure minimum equipment thresholds per department to flag shortages, compute asset utilization and dwell-time analytics, add a downlink "Find Me" paging trigger to beep/blink misplaced devices, and track operational states (`Available`, `In Use`, `Needs Sterilization`, `Maintenance Due`).
